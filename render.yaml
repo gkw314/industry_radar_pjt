@@ -1,0 +1,41 @@
+# Free demo only: the free PostgreSQL database expires after 30 days.
+services:
+  - type: web
+    name: industry-radar
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_SETTINGS_MODULE
+        value: config.settings_deploy
+      - key: DB_HOST
+        fromDatabase:
+          name: industry-radar-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: industry-radar-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: industry-radar-db
+          property: database
+      - key: DB_USER
+        fromDatabase:
+          name: industry-radar-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: industry-radar-db
+          property: password
+databases:
+  - name: industry-radar-db
+    plan: free
+    region: singapore
+    postgresMajorVersion: "16"
+    databaseName: industry_radar
+    user: radar
