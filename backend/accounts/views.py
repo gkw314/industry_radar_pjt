@@ -17,6 +17,9 @@ from .serializers import EmptySerializer, LoginSerializer, SignupSerializer, Use
 from .services import login_user, revoke_refresh, rotate_refresh
 from .models import AccountProfile, MemberCompanyProfile
 from .serializers import CompanyProfileSerializer, NicknameSerializer
+from .serializers import LogoutSerializer
+from .session_policy import checked_session, session_payload
+from rest_framework_simplejwt.tokens import RefreshToken
 
 
 class AuthThrottle(AnonRateThrottle):
@@ -44,11 +47,22 @@ class CsrfView(PublicView):
 def set_refresh_cookie(response, refresh):
     response.set_cookie(
         settings.JWT_REFRESH_COOKIE_NAME, refresh,
-        max_age=int(settings.SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"].total_seconds()),
+        max_age=max(0, int(RefreshToken(refresh)['exp'] - timezone.now().timestamp())),
         httponly=True, secure=settings.JWT_REFRESH_COOKIE_SECURE,
         samesite=settings.JWT_REFRESH_COOKIE_SAMESITE,
         path=settings.JWT_REFRESH_COOKIE_PATH,
     )
+
+
+def refresh_session_payload(refresh):
+    token = RefreshToken(refresh)
+    return session_payload(checked_session(token.get('sid'), token['user_id']))
+
+
+def clear_refresh_cookie(response):
+    response.delete_cookie(settings.JWT_REFRESH_COOKIE_NAME,
+        path=settings.JWT_REFRESH_COOKIE_PATH, samesite=settings.JWT_REFRESH_COOKIE_SAMESITE)
+    return response
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -76,6 +90,7 @@ class LoginView(PublicView):
         response = Response({
             "access": access, "user": UserSerializer(user).data,
             "csrf_token": get_token(request),
+            "session": refresh_session_payload(refresh),
         })
         set_refresh_cookie(response, refresh)
         return response
@@ -92,31 +107,54 @@ class RefreshView(PublicView):
         if not raw:
             raise AuthenticationFailed("다시 로그인해 주세요.")
         access, refresh = rotate_refresh(raw)
-        response = Response({"access": access})
+        response = Response({"access": access, "session": refresh_session_payload(refresh)})
         set_refresh_cookie(response, refresh)
         return response
+
+    def handle_exception(self, exc):
+        response = super().handle_exception(exc)
+        return clear_refresh_cookie(response) if response.status_code == 401 else response
 
 
 @method_decorator(csrf_protect, name="dispatch")
 class LogoutView(PublicView):
     def post(self, request):
+        serializer = LogoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        revoked = revoke_refresh(request.COOKIES.get(settings.JWT_REFRESH_COOKIE_NAME),
+                                 serializer.validated_data.get('session_id'))
+        response = Response(status=status.HTTP_204_NO_CONTENT)
+        return clear_refresh_cookie(response) if revoked else response
+
+
+class SessionStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        session = checked_session(request.auth.get('sid'), request.user.pk)
+        return Response({'session': session_payload(session)}, headers={'Cache-Control': 'no-store'})
+
+
+@method_decorator(csrf_protect, name='dispatch')
+class SessionActivityView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
         serializer = EmptySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        revoke_refresh(request.COOKIES.get(settings.JWT_REFRESH_COOKIE_NAME))
-        response = Response(status=status.HTTP_204_NO_CONTENT)
-        response.delete_cookie(
-            settings.JWT_REFRESH_COOKIE_NAME,
-            path=settings.JWT_REFRESH_COOKIE_PATH,
-            samesite=settings.JWT_REFRESH_COOKIE_SAMESITE,
-        )
-        return response
+        with transaction.atomic():
+            session = checked_session(request.auth.get('sid'), request.user.pk, lock=True)
+            session.last_activity_at = timezone.now()
+            session.save(update_fields=['last_activity_at'])
+        return Response({'session': session_payload(session)}, headers={'Cache-Control': 'no-store'})
 
 
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        response = Response({"user": UserSerializer(request.user).data})
+        session = checked_session(request.auth.get('sid'), request.user.pk)
+        response = Response({"user": UserSerializer(request.user).data, "session": session_payload(session)})
         response["Cache-Control"] = "no-store"
         return response
 

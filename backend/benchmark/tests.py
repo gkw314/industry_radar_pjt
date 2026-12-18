@@ -8,9 +8,9 @@ from django.contrib.auth import get_user_model
 from django.db import connection, connections
 from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import AccessToken
 
 from accounts.models import MemberCompanyProfile
+from accounts.services import issue_tokens
 from industry_radar.ai_client import AIError
 from .models import AIUsageEvent, MemberAnalysis
 from .services import (
@@ -60,7 +60,7 @@ class MemberAnalysisAPITests(TestCase):
         self.profile = create_profile(self.user)
         self.client = APIClient()
         self.client.credentials(
-            HTTP_AUTHORIZATION='Bearer ' + str(AccessToken.for_user(self.user)),
+            HTTP_AUTHORIZATION='Bearer ' + issue_tokens(self.user)[0],
         )
         self.url = '/api/benchmark/me/analysis/'
         self.provider = fake_client()

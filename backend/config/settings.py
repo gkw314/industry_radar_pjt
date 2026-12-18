@@ -79,7 +79,7 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "common.exceptions.exception_handler",
     "DEFAULT_THROTTLE_RATES": {"auth": "20/min"},
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "accounts.session_policy.SessionJWTAuthentication",
     ],
     # Public company views must explicitly declare AllowAny.
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
@@ -89,12 +89,16 @@ REST_FRAMEWORK = {
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=10),
-    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "REFRESH_TOKEN_LIFETIME": timedelta(hours=8),
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
     "AUTH_HEADER_TYPES": ("Bearer",),
     "UPDATE_LAST_LOGIN": False,
 }
+
+AUTH_IDLE_TIMEOUT_SECONDS = 30 * 60
+AUTH_ABSOLUTE_TIMEOUT_SECONDS = 8 * 60 * 60
+AUTH_SESSION_WARNING_SECONDS = 60
 
 # Vite proxies /api to Django; do not enable permissive cross-origin access.
 CSRF_TRUSTED_ORIGINS = [

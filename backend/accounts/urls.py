@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import CsrfView, LoginView, LogoutView, MeView, RefreshView, SignupView
 from .views import CompanyProfileView
+from .views import SessionActivityView, SessionStatusView
 
 app_name = "accounts"
 urlpatterns = [
@@ -12,4 +13,6 @@ urlpatterns = [
     path("logout/", LogoutView.as_view(), name="logout"),
     path("me/", MeView.as_view(), name="me"),
     path("me/company/", CompanyProfileView.as_view(), name="company-profile"),
+    path("session/", SessionStatusView.as_view(), name="session-status"),
+    path("session/activity/", SessionActivityView.as_view(), name="session-activity"),
 ]

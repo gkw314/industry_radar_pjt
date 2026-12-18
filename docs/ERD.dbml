@@ -477,6 +477,21 @@ Table industry_radar_companyevidencesnapshot {
   }
 }
 
+Table accounts_loginsession {
+  id uuid [pk, not null, note: '서버가 생성하는 로그인 가족 UUID. JWT sid로 연결']
+  user_id integer [not null, note: 'Django User FK, Django CASCADE']
+  created_at timestamptz [not null]
+  last_activity_at timestamptz [not null]
+  expires_at timestamptz [not null, note: '최초 로그인 기준 최대 8시간, 갱신으로 변경하지 않음']
+  revoked_at timestamptz [null]
+  indexes {
+    expires_at
+  }
+  Note: 'accounts.0004_login_session. 미사용 30분은 서버 서비스·인증 계층에서 검사.'
+}
+
+Ref: accounts_loginsession.user_id > auth_user.id [delete: no action]
+
 TableGroup member_analysis {
   accounts_membercompanyprofile
   benchmark_memberanalysis
@@ -499,6 +514,7 @@ TableGroup domain_models {
 }
 
 TableGroup django_auth_and_sessions {
+  accounts_loginsession
   auth_user
   auth_group
   django_content_type

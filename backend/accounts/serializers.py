@@ -80,6 +80,10 @@ class EmptySerializer(StrictSerializer):
     pass
 
 
+class LogoutSerializer(StrictSerializer):
+    session_id = serializers.UUIDField(required=False)
+
+
 class NicknameSerializer(StrictSerializer):
     nickname = serializers.CharField(min_length=2, max_length=20)
 

@@ -20,6 +20,75 @@ tags:
   description: 회원 분석과 사용량 저장 및 승인 공시 특징 기반 유사도/신사업 후보 설계.
 security: []
 paths:
+  /api/accounts/session/:
+    get:
+      tags: [accounts]
+      operationId: accounts_session_status
+      summary: 로그인 서버 만료 상태 조회 (활동 연장 없음)
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: 로그인 수명 메타데이터. Cache-Control no-store.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoginSessionResponse'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/accounts/session/activity/:
+    post:
+      tags: [accounts]
+      operationId: accounts_session_activity
+      summary: 사용자 활동으로 미사용 시간을 갱신
+      description: 최대 8시간은 연장하지 않는다. 만료 뒤 호출은 401. Bearer와 CSRF가 필요하다.
+      security: [{bearerAuth: []}]
+      parameters:
+      - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: 현재 서버 시각 기준으로 갱신한 만료 상태.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoginSessionResponse'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/accounts/token/refresh/:
+    post:
+      tags: [accounts]
+      operationId: accounts_token_refresh
+      summary: 같은 로그인 세션의 Access와 Refresh 회전
+      description: HttpOnly Refresh 쿠키와 CSRF를 검증한다. 미사용 30분·최대 8시간을 검사하며 활동을 연장하지 않는다.
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: access와 session. 교체 Refresh는 쿠키로만 전달한다.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access, session]
+                properties:
+                  access: {type: string}
+                  session: {$ref: '#/components/schemas/LoginSessionState'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/companies/{id}/research-evidence/:
     get:
       tags: [industry_radar]
@@ -391,10 +460,9 @@ paths:
       tags:
       - accounts
       operationId: accounts_logout_create
-      summary: 세션 로그아웃
-      description: 로그인/CSRF 필수. body {}. 세션 종료 후 다음 POST 전에 csrf bootstrap을 다시 실행한다.
-      security:
-      - sessionAuth: []
+      summary: 현재 로그인 세션 로그아웃
+      description: CSRF 필수. body {} 또는 선택 session_id(UUID). 같은 로그인 가족의 Access·Refresh를 폐기한다. 다른 탭의 새 쿠키 세션과 id가 다르면 새 세션은 폐기하지 않는다. 반복 호출은 204.
+      security: []
       x-max-request-body-bytes: 32768
       parameters:
       - $ref: '#/components/parameters/CsrfHeader'
@@ -409,16 +477,8 @@ paths:
               request:
                 value: {}
       responses:
-        '200':
-          description: 성공
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LogoutResponse'
-              examples:
-                success:
-                  value:
-                    detail: 로그아웃되었습니다.
+        '204':
+          description: 로그아웃 완료. 본문 없음.
           headers:
             Set-Cookie:
               $ref: '#/components/headers/LogoutCookie'
@@ -2687,6 +2747,8 @@ components:
       properties:
         user:
           $ref: '#/components/schemas/User'
+        session:
+          $ref: '#/components/schemas/LoginSessionState'
       required:
       - user
     CsrfResponse:
@@ -2704,12 +2766,33 @@ components:
       properties:
         user:
           $ref: '#/components/schemas/User'
+        access:
+          type: string
+          description: 메모리에서만 보관하는 Bearer Access.
+        session:
+          $ref: '#/components/schemas/LoginSessionState'
         csrf_token:
           type: string
           description: 로그인 때 회전한 새 CSRF 토큰.
       required:
       - user
       - csrf_token
+      - access
+      - session
+    LoginSessionState:
+      type: object
+      required: [id, server_now, idle_expires_at, absolute_expires_at, warning_seconds]
+      properties:
+        id: {type: string, format: uuid}
+        server_now: {type: string, format: date-time}
+        idle_expires_at: {type: string, format: date-time}
+        absolute_expires_at: {type: string, format: date-time}
+        warning_seconds: {type: integer, enum: [60]}
+    LoginSessionResponse:
+      type: object
+      required: [session]
+      properties:
+        session: {$ref: '#/components/schemas/LoginSessionState'}
     LogoutResponse:
       type: object
       description: ''
@@ -2770,8 +2853,9 @@ components:
       additionalProperties: false
     LogoutRequest:
       type: object
-      description: 빈 JSON object {}만 받는다.
-      properties: {}
+      description: 빈 JSON 또는 현재 로그인 가족 id. 새 탭의 다른 쿠키 세션을 잘못 종료하지 않도록 사용한다.
+      properties:
+        session_id: {type: string, format: uuid}
       additionalProperties: false
     CompanySummary:
       type: object

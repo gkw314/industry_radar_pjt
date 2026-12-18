@@ -7,6 +7,7 @@ import CompanySearchPage from './views/CompanySearchPage.vue'
 import CommunityPage from './views/CommunityPage.vue'
 import HomePage from './views/HomePage.vue'
 import MyPage from './views/MyPage.vue'
+import SessionGuard from './components/SessionGuard.vue'
 
 const path = window.location.pathname.replace(/\/$/, '')
 const authPage = path === '/login' || path === '/signup'
@@ -17,6 +18,7 @@ const authReady = restoreAuth()
 
 <template>
   <AppHeader :is-authenticated="!!auth.user" />
+  <SessionGuard />
   <p v-if="auth.error" role="alert">{{ auth.error }} <button @click="restoreAuth">다시 확인</button></p>
   <main id="main-content">
     <AuthPage v-if="authPage" :signup="path === '/signup'" />

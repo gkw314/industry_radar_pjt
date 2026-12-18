@@ -1,5 +1,14 @@
 # DB 모델 설계 계약
 
+## 2026-12-18 로그인 수명 관리
+
+`accounts.0004_login_session`은 LoginSession을 추가한다. UUID PK, user FK(CASCADE),
+created_at·last_activity_at·expires_at(인덱스)·revoked_at(nullable)을 저장한다.
+User 1:N LoginSession이며 JWT의 sid가 해당 UUID를 가리킨다. 서명된 토큰의 sid도 사용자와 함께 검사한다.
+JWT 갱신은 같은 행을 사용하고 최초 expires_at을 변경하지 않는다. 기존 사용자·프로필·공시 테이블은 유지한다.
+미사용 30분·최대 8시간은 서버에서 검사하며 자동 GET/Refresh는 last_activity_at을 갱신하지 않는다.
+자세한 계약은 [AUTH_API.md](AUTH_API.md)를 따른다.
+
 ## 2026-12-14 회원 회사 분석 구현
 
 기존 공시용 9개 모델을 유지하고 benchmark의 0001_initial migration으로 아래 두 테이블을

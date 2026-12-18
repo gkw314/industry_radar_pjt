@@ -1,8 +1,22 @@
 """Member-entered profiles are separate from verified public disclosures."""
 
+import uuid
+
 from django.conf import settings
 from django.core.validators import MaxLengthValidator, MinLengthValidator
 from django.db import models
+
+
+class LoginSession(models.Model):
+    """Server-owned lifetime shared by a browser's rotating JWT family."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                             related_name='login_sessions')
+    created_at = models.DateTimeField()
+    last_activity_at = models.DateTimeField()
+    expires_at = models.DateTimeField(db_index=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
 
 
 class AccountProfile(models.Model):

@@ -1,8 +1,8 @@
 // Shared JSON transport. Callers choose authentication and retry policy.
-export async function apiRequest(path, { method = 'GET', body, token, csrf, signal } = {}) {
+export async function apiRequest(path, { method = 'GET', body, token, csrf, signal, keepalive = false } = {}) {
   if (!path.startsWith('/api/')) throw new Error('올바르지 않은 API 경로입니다.')
   const response = await fetch(path, {
-    method, credentials: 'same-origin', signal,
+    method, credentials: 'same-origin', signal, keepalive,
     headers: {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),

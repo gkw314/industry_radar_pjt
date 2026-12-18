@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import RefreshToken
+from accounts.services import issue_tokens
 
 from companies.models import Company
 
@@ -20,7 +20,7 @@ class CommunityTests(TestCase):
 
     def member(self, user):
         client = APIClient()
-        client.credentials(HTTP_AUTHORIZATION=f"Bearer {RefreshToken.for_user(user).access_token}")
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_tokens(user)[0]}")
         return client
 
     def create_post(self, company_id=None):
