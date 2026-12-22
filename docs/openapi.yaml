@@ -163,6 +163,75 @@ paths:
           description: AI 공급자 또는 설정 오류
         '504':
           description: AI 요청 시간 초과
+  /api/benchmark/industry-strategy/:
+    get:
+      tags: [benchmark]
+      summary: 내 기업의 사업부문과 산업 전략 근거 미리보기
+      security: [{bearerAuth: []}]
+      parameters:
+      - name: segment_id
+        in: query
+        schema: {type: integer, minimum: 1}
+      - name: business_name
+        in: query
+        description: 사업부문 자료가 없는 경우 직접 입력. 업종 코드 필요
+        schema: {type: string, minLength: 2, maxLength: 200}
+      - name: industry_code
+        in: query
+        description: 검토된 자동 연결이 없는 경우 명시할 기업 원장 업종 코드
+        schema: {type: string, pattern: '^[A-Za-z0-9]{2,16}$'}
+      - name: as_of
+        in: query
+        schema: {type: string, format: date}
+      responses:
+        '200':
+          description: 사업부문 선택지 또는 동일 사업연도 후보 기업·실제 공시 출처·미리보기 버전
+        '400':
+          description: 사업부문과 산업군 입력 검증 실패
+        '401':
+          description: 로그인 필요
+        '409':
+          description: 내 기업 미등록 또는 검증된 사업부문·산업군과 불일치
+    post:
+      tags: [benchmark]
+      summary: 내 기업의 사업부문과 동종 기업 공시를 활용한 전략 추천
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [analysis_version, external_ai_consent]
+              oneOf:
+              - required: [segment_id]
+              - required: [business_name, industry_code]
+              properties:
+                segment_id: {type: integer, minimum: 1}
+                business_name: {type: string, minLength: 2, maxLength: 200}
+                industry_code: {type: string, pattern: '^[A-Za-z0-9]{2,16}$'}
+                as_of: {type: string, format: date}
+                analysis_version: {type: string, pattern: '^[0-9a-f]{64}$'}
+                external_ai_consent: {type: boolean, enum: [true]}
+                retry_event_id: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: 기존 사업 개선·신사업 검토 후보와 누락 자료, 내 기업 및 타 기업의 공시 인용
+        '400':
+          description: 입력 또는 동의 검증 실패
+        '401':
+          description: 로그인 필요
+        '409':
+          description: 검증 근거 부족, 분석 대상 변경 또는 AI 실행 중
+        '429':
+          description: AI 분석 이용 한도 초과
+        '502':
+          description: 생성 결과 형식 또는 출처 검증 실패
+        '503':
+          description: AI 공급자 또는 설정 오류
+        '504':
+          description: AI 요청 시간 초과
   /api/accounts/me/analysis-target/:
     get:
       tags: [accounts]

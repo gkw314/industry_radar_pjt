@@ -168,7 +168,8 @@ def validate_strategy(output, sources):
                     {'source_id'}, {'source_id', 'quote'},
                 ):
                     raise AIError('STRATEGY_INVALID_CITATION')
-                source = indexed.get(proof['source_id'])
+                source_id = proof['source_id']
+                source = indexed.get(source_id) if isinstance(source_id, str) else None
                 if source and set(proof) == {'source_id'}:
                     proof['quote'] = source['text']
                 if not source or not isinstance(proof['quote'], str) or not proof['quote'].strip() or proof['quote'] not in source['text']:
@@ -189,16 +190,35 @@ def run_strategy(user, company, peer, params):
     sources = strategy_sources(context)
     if not context['company']['report'] or not context['peer']['report'] or not any(s['id'].startswith('company-') for s in sources):
         raise MemberAIError('strategy_data_missing', '두 기업의 동일 연도 공시를 먼저 준비해 주세요.')
+
+    def refresh():
+        fresh = compare_companies(company, peer, params.get('year'), params.get('scope'), params['as_of'])
+        return fresh, strategy_sources(fresh)
+
+    return execute_strategy(
+        user, params, version=VERSION, context=context, sources=sources, system=SYSTEM,
+        payload={'target': company.name, 'peer': peer.name,
+                 'year': context['fiscal_year'], 'as_of': context['as_of']},
+        result_metadata={'fiscal_year': context['fiscal_year'],
+                         'comparison_version': comparison_version,
+                         'company_id': company.pk, 'peer_id': peer.pk},
+        refresh=refresh,
+    )
+
+
+def execute_strategy(user, params, *, version, context, sources, system,
+                     payload, result_metadata, refresh, validate=validate_strategy):
     client = GMSClient()
     key = hashed({'context': context, 'sources': hashed(sources),
-                  'version': VERSION, 'model': client.model, 'base': client.base})
+                  'version': version, 'model': client.model, 'base': client.base})
     with transaction.atomic():
         lock_user(user)
         previous = AIUsageEvent.objects.filter(user=user, operation='dart_strategy').filter(
             Q(request_key=key) | Q(events__0__root_request_key=key),
         ).order_by('-created_at', '-pk').first()
         if previous and previous.status == 'succeeded':
-            if previous.response_cache.get('comparison_version') != comparison_version:
+            comparison_version = result_metadata.get('comparison_version')
+            if comparison_version and previous.response_cache.get('comparison_version') != comparison_version:
                 previous.response_cache = {**previous.response_cache, 'comparison_version': comparison_version}
                 previous.save(update_fields=['response_cache'])
             return {**previous.response_cache, 'strategy_id': previous.pk, 'cache_hit': True}
@@ -220,20 +240,19 @@ def run_strategy(user, company, peer, params):
         )
     try:
         output, usage = client.extract([
-            {'role': 'system', 'content': SYSTEM},
-            {'role': 'user', 'content': json.dumps({'target': company.name, 'peer': peer.name,
-                'year': context['fiscal_year'], 'as_of': context['as_of'], 'sources': sources}, ensure_ascii=False)},
+            {'role': 'system', 'content': system},
+            {'role': 'user', 'content': json.dumps({**payload, 'sources': sources}, ensure_ascii=False)},
         ], strategy_schema(sources))
-        checked = validate_strategy(output, sources)
-        fresh = compare_companies(company, peer, params.get('year'), params.get('scope'), params['as_of'])
-        if (hashed(fresh) != hashed(context)
-                or hashed(strategy_sources(fresh)) != hashed(sources)):
+        checked = validate(output, sources)
+        try:
+            fresh, fresh_sources = refresh()
+        except MemberAIError as error:
+            raise AIError('STRATEGY_SOURCE_CHANGED') from error
+        if hashed(fresh) != hashed(context) or hashed(fresh_sources) != hashed(sources):
             raise AIError('STRATEGY_SOURCE_CHANGED')
-        result = {**checked, 'sources': sources, 'fiscal_year': context['fiscal_year'],
-                  'comparison_version': comparison_version,
-                  'company_id': company.pk, 'peer_id': peer.pk, 'cache_hit': False}
+        result = {**checked, **result_metadata, 'sources': sources, 'cache_hit': False}
         event.response_cache = result
-        event.events = [*event.events, {'stage': VERSION, **usage}]
+        event.events = [*event.events, {'stage': version, **usage}]
         event.status = 'succeeded'
     except AIError as error:
         event.status = 'uncertain' if str(error) in {'AI_TIMEOUT_NO_RETRY', 'AI_NETWORK_OR_JSON_ERROR'} else 'failed'

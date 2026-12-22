@@ -142,20 +142,24 @@ class DartStrategyView(APIView):
         params = serializer.validated_data
         company = get_object_or_404(Company, pk=params['company_id'])
         peer = get_object_or_404(Company, pk=params['peer_id'])
-        try:
-            response = Response(run_strategy(request.user, company, peer, params))
-        except StrategyRequestBlocked as error:
-            response = Response({'error': {'code': error.error_code, 'message': str(error.detail),
-                                           'fields': {}}, 'attempt': error.attempt}, status=409)
-        except AIError as error:
-            code = str(error)
-            response = Response({'error': {'code': code, 'message': '전략 분석을 검증하지 못했습니다.', 'fields': {}}},
-                                status=502 if code.startswith('STRATEGY_') else 504 if 'TIMEOUT' in code else 503)
-            event = AIUsageEvent.objects.filter(
-                user=request.user, operation='dart_strategy',
-                pk=getattr(error, 'strategy_attempt_id', None),
-            ).first()
-            if event:
-                response.data['attempt'] = attempt_details(event)
-        response['Cache-Control'] = 'no-store'
-        return response
+        return strategy_response(request.user, run_strategy, company, peer, params)
+
+
+def strategy_response(user, run, *args):
+    try:
+        response = Response(run(user, *args))
+    except StrategyRequestBlocked as error:
+        response = Response({'error': {'code': error.error_code, 'message': str(error.detail),
+                                       'fields': {}}, 'attempt': error.attempt}, status=409)
+    except AIError as error:
+        code = str(error)
+        response = Response({'error': {'code': code, 'message': '전략 분석을 검증하지 못했습니다.', 'fields': {}}},
+                            status=502 if code.startswith('STRATEGY_') else 504 if 'TIMEOUT' in code else 503)
+        event = AIUsageEvent.objects.filter(
+            user=user, operation='dart_strategy',
+            pk=getattr(error, 'strategy_attempt_id', None),
+        ).first()
+        if event:
+            response.data['attempt'] = attempt_details(event)
+    response['Cache-Control'] = 'no-store'
+    return response

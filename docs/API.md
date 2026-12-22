@@ -45,12 +45,20 @@
 | GET, POST `/api/benchmark/me/analysis/` | 직접 입력한 내 회사의 최근 분석 조회·실행. POST는 `expected_profile_hash`와 `external_ai_consent: true` 필요 |
 | GET, POST `/api/benchmark/me/recommendations/` | 내 회사 사업과 유사했던 과거 기업 및 이후 승인 확장 사례 조회·계산. 선택 AI 설명은 별도 동의 필요 |
 | POST `/api/benchmark/strategy/` | 사용자가 선택한 DART 기업 두 곳의 공개 공시·재무를 바탕으로 검토할 전략 생성. 명시적 전송 동의 필요 |
+| GET, POST `/api/benchmark/industry-strategy/` | 등록한 내 기업의 사업부문 조회, 동일 산업 기업 및 근거 미리보기, 동의 후 신사업·기존 사업 개선 전략 생성 |
 | GET, POST `/api/benchmark/me/reports/` | 저장한 비교 보고서 목록과 새 보고서 저장. POST에는 비교 조건, `comparison_version`, 본인의 `strategy_id`가 필요 |
 | GET `/api/benchmark/me/reports/{id}/` | 본인에게 저장된 비교·전략 스냅샷 열기 |
 
 직접 입력 분석과 DART 기업 비교는 서로 다른 입력을 사용한다. 비교 데이터나 전략의 버전이 맞지 않으면 저장은 409를 반환한다. 같은 버전 저장은 기존 보고서를 반환한다. 추천·AI 처리의 검증과 실패 정책은 [AI 계약](AI.md)을 따른다.
 
 전략 호출이 실패하면 응답의 `attempt`에 본인 실행의 `event_id`, `status`, `last_error_code`, `retry_allowed`를 제공한다. 확정 실패이고 `retry_allowed: true`인 경우에만 같은 비교 조건과 최신 `retry_event_id`를 보내 명시적으로 재실행할 수 있다. 재실행은 별도 호출로 사용량에 포함되며 이전 실패 기록은 유지한다. 진행 중·타임아웃 등 완료 여부가 불명확한 요청은 409로 차단하고, 완료 결과는 캐시를 재사용한다. 일반 오류에는 `attempt`가 없을 수 있다.
+
+### 사업부문 기반 산업 전략
+
+1. 로그인한 회원은 마이페이지 분석 대상에 내 기업을 등록한다. `GET /api/benchmark/industry-strategy/`로 원문이 검증된 연간 사업부문 `segments`와 공시 사업연도·원문 링크·산업군 제안을 조회한다. 항목은 같은 사업부 이름 기준 최신 검증 건이며, 요청에 `as_of`를 지정할 수 있다.
+2. GET에 `segment_id`를 보내 미리보기를 조회한다. 현재 자동 연결 범위는 삼성전자 DS 부문과 반도체 제조업 `261`이며 하위 업종 코드를 포함한다. 그 밖의 사업부문은 `industry_code`를 명시한다. 승인된 사업부문이 없는 경우에는 `business_name`과 정확한 업종 코드 `industry_code`를 함께 보내 원문을 대조할 수 있다. 수동 선택 코드는 기업 원장의 코드와 일치하는 기업을 검색한다. [한국표준산업분류 항목표](https://sri.kostat.go.kr/boardDownload.es?bid=107&list_no=428660&seq=6#page=63)
+3. 미리보기의 `status`는 `selection_required`, `industry_required`, `target_evidence_missing`, `peer_evidence_missing`, `ready` 중 하나다. 동일 사업연도의 비교 자료가 있는 기업 후보 수는 `eligible_peer_count`로 표시하며 공개 공시의 근거를 확인한 최대 5개사를 `peers`로 반환한다. 사업보고서를 감사보고서보다 우선한다. 출처 목록의 `role`은 `target` 또는 `peer`다.
+4. `ready` 상태가 되면 동일 입력과 `analysis_version`, `external_ai_consent: true`를 POST로 보낸다. 결과에 `new_business_opportunities`, `existing_business_improvements`, `missing_data`, `sources`, `strategy_id`가 포함된다. 제안마다 내 기업과 타 기업 양쪽의 출처가 필요하다. 공시·대상 기업·비교 집합이 바뀌면 미리보기 버전을 갱신해야 한다. 호출 한도와 재실행·캐시는 두 기업 전략과 공통 정책을 사용한다.
 
 ## 공시와 사례에 질문하기
 
